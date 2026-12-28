@@ -39,6 +39,47 @@ init_globals() {
 
 }
 
+init_stats() {
+  # debug instrumentation
+  frame_count=0
+  total_us=0
+  min_us=0
+  max_us=0
+
+}
+timed_render() {
+  # - Capture start_us.
+  # - Call render.
+  # - Capture end_us.
+  # - Calculate elapsed_us.
+  # - Update min_us if this is the first frame or a new minimum.
+  # - Update max_us if this is a new maximum.
+  # - Add elapsed_us to total_us.
+  # - Increment frame_count
+
+  if ! $DEBUG; then
+    render
+  else
+    #instrumentation
+    local start_us="${EPOCHREALTIME/./}"
+    render
+    local end_us="${EPOCHREALTIME/./}"
+
+    local elapsed_us=$((end_us - start_us))
+
+    min_us=$((frame_count == 0 || elapsed_us < min_us ? elapsed_us : min_us))
+    max_us=$((frame_count == 0 || elapsed_us > max_us ? elapsed_us : max_us))
+    ((total_us += elapsed_us))
+    ((frame_count++))
+    avg_us=$((total_us / frame_count))
+
+    if ((frame_count >= 100)); then
+      exit 0
+    fi
+  fi
+
+}
+
 render() {
   draw_left_paddle
   draw_right_paddle
@@ -120,7 +161,6 @@ move_ball_x() {
   # erase existing ball - x always gets called
   grid[$((BALL_Y * W + BALL_X))]=0
 
-  log "BALL_X BALL_Y $BALL_X $BALL_Y"
   # set new ball coords
   if [[ $BALL_X -eq 1 ]]; then
     if left_paddle_block; then
@@ -129,7 +169,6 @@ move_ball_x() {
       GAME_OVER=true
     fi
   elif [[ $BALL_X -eq $((W - 2)) ]]; then
-    log "(elif) BALL_X BALL_Y $BALL_X $BALL_Y"
     if right_paddle_block; then
       BX=$((-BX))
     else
@@ -154,8 +193,6 @@ left_paddle_block() {
 }
 
 right_paddle_block() {
-  log "PADDLE_RIGHT_Y BALL_Y $PADDLE_RIGHT_Y $BALL_Y"
-  log "PADDLE_RIGHT_Y PADDLE_HEIGHT $PADDLE_RIGHT_Y $PADDLE_HEIGHT"
   ((BALL_Y >= PADDLE_RIGHT_Y && \
   BALL_Y < PADDLE_RIGHT_Y + PADDLE_HEIGHT))
 }
@@ -166,12 +203,13 @@ restart() {
 
 game_loop() {
   init_globals
+  init_stats
   if [[ $1 == "-d" ]]; then
     DEBUG=true
     touch $DEBUG_FILE
   fi
 
-  render
+  timed_render
   local tick_count=0
   while read -r action char; do
     [[ "$char" == "escape" ]] && exit 0
@@ -195,7 +233,7 @@ game_loop() {
     esac
     echo -ne '\x1B[1;1H'
     game_count=$((game_count + 1))
-    render
+    timed_render
   done
 }
 
@@ -222,6 +260,7 @@ game_dir=$(mktemp -d) || exit 1
 game_pipe="$game_dir/events"
 
 cleanup() {
+  log "min_us: $min_us, max_us: $max_us, fc: $frame_count, total_us: $total_us, avg_us: $avg_us"
   trap '' INT TERM
   clear
 
