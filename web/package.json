@@ -1,0 +1,5 @@
+{
+  "name":"pong4bash-web",
+  "private":true,
+  "dependencies":{"v86":"0.5.530","@xterm/xterm":"6.0.0"}
+}
