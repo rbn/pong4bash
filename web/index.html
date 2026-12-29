@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pong4bash · Two-player terminal game</title>
+  <link rel="stylesheet" href="demo.css">
+  <script defer src="demo.js"></script>
+</head>
+<body>
+<main>
+  <header><h1>pong4bash</h1><span>Bash / WebAssembly</span></header>
+  <section aria-label="Two-player game">
+    <div id="stage">
+      <div id="cover">
+        <svg viewBox="0 0 360 106" aria-hidden="true">
+          <path stroke="#666" stroke-dasharray="4 6" d="M180 0v106"/>
+          <path stroke="#f5f1e9" stroke-width="6" d="M14 14v36m332 10v36"/>
+          <path stroke="#ff986d" stroke-width="7" d="M220 40h7"/>
+        </svg>
+        <button id="launch">Launch demo</button>
+        <p>DOWNLOAD · Linux runs in this tab · Keyboard required</p>
+      </div>
+      <div id="terminal" hidden></div>
+    </div>
+    <div class="bar">
+      <p id="status" role="status">Two players, one keyboard.</p>
+      <button id="pause" hidden>Pause</button>
+      <button id="restart" hidden>Restart</button>
+      <button id="stop" hidden>Stop</button>
+    </div>
+    <div class="keys">
+      <div>Left paddle <kbd>Q</kbd> up <kbd>A</kbd> down</div>
+      <div>Right paddle <kbd>W</kbd> up <kbd>S</kbd> down</div>
+      <div><kbd>Space</kbd> pause · <kbd>R</kbd> restart · <kbd>Esc</kbd> quit</div>
+    </div>
+  </section>
+  <footer><a href="https://github.com/rbn/pong4bash">Source ↗</a> · <a href="notices.txt">Software and licenses</a></footer>
+</main>
+</body>
+</html>
