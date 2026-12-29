@@ -113,3 +113,145 @@ relative to the 100 ms game tick interval.
 Future optimizations will be evaluated against each
 environment's respective baseline to measure improvements
 independently of environmental differences.
+
+## 3. Optimization 1 — Incremental Rendering
+
+**Date:** December 28, 2026
+
+### Objective
+
+Reduce rendering overhead by updating only the cells whose
+visual state has changed since the previous frame.
+
+### Implementation
+
+The original renderer traversed the entire backing array,
+redrawing all 2,511 cells on every frame regardless of
+whether their contents had changed.
+
+The optimized implementation separates rendering into
+several functions with distinct responsibilities.
+
+| Function                | Responsibility                                             |
+| ----------------------- | ---------------------------------------------------------- |
+| `render()`              | Full-screen rendering during initialization and restart    |
+| `render_cell()`         | Determine cell appearance and draw at absolute coordinates |
+| `render_delta()`        | Redraw the previous and current ball positions             |
+| `render_paddle_delta()` | Redraw the departing and arriving paddle edges             |
+| `timed_render()`        | Instrument rendering performance                           |
+
+ANSI cursor positioning allows individual cells to be
+updated directly without traversing the entire board.
+
+The backing array remains the source of truth for dynamic
+game state. Static elements, including borders and the
+center net, are determined procedurally during rendering.
+
+### Rendering Complexity
+
+| Event                   | Original cells drawn | Optimized cells drawn |
+| ----------------------- | -------------------: | --------------------: |
+| Initialization          |                2,511 |                 2,511 |
+| Ball movement           |                2,511 |                     2 |
+| Paddle movement         |                2,511 |                     2 |
+| Blocked paddle movement |                2,511 |                     0 |
+| Restart                 |                2,511 |                 2,511 |
+
+For ordinary movement, rendering complexity was reduced
+from O(W × H) to O(1), where W and H represent the width
+and height of the game board.
+
+This represents a 99.92% reduction in cell updates during
+ordinary movement.
+
+### Test Environment
+
+Identical to the original WSL2 baseline in Section 1.
+
+### Methodology
+
+- Five independent runs of 100 rendered frames each.
+- No user input during gameplay.
+- Identical instrumentation and logging configuration.
+- Initial full-screen rendering included in measurements.
+- Game tick interval unchanged at 100 ms.
+
+### Results
+
+| Run | Min (ms) | Max (ms) | Avg (ms) |
+| --: | -------: | -------: | -------: |
+|   1 |    0.107 |  122.414 |    1.517 |
+|   2 |    0.106 |  122.124 |    1.450 |
+|   3 |    0.100 |  119.729 |    1.500 |
+|   4 |    0.106 |  121.238 |    1.515 |
+|   5 |    0.068 |  120.409 |    1.518 |
+
+### Before and After Comparison
+
+| Metric                          |  Original | Optimized |
+| ------------------------------- | --------: | --------: |
+| Total frames                    |       500 |       500 |
+| Average render time             |  89.67 ms |   1.50 ms |
+| Minimum render time             |  66.66 ms |  0.068 ms |
+| Maximum render time             | 123.60 ms | 122.41 ms |
+| Tick budget consumed            |    89.67% |     1.50% |
+| Average time remaining per tick |  10.33 ms |  98.50 ms |
+
+### Performance Improvement
+
+| Metric                            | Improvement |
+| --------------------------------- | ----------: |
+| Average render time reduction     |      98.33% |
+| Rendering speedup                 |       59.8× |
+| Cell updates avoided per movement |       2,509 |
+| Reduction in cell updates         |      99.92% |
+
+### Estimated Steady-State Performance
+
+Each run includes one initial full-screen render. The
+maximum render time recorded during each run is consistent
+with the expected cost of this operation.
+
+Assuming the slowest frame in each run corresponds to
+initialization, excluding those five frames produces the
+following estimate.
+
+| Metric                          | Estimated value |
+| ------------------------------- | --------------: |
+| Incremental frames              |             495 |
+| Average incremental render time |        0.291 ms |
+| Rendering speedup over baseline |            308× |
+| Tick budget consumed            |          0.291% |
+
+These figures are estimates. Initialization and incremental
+rendering were not independently instrumented.
+
+### Observations
+
+Incremental rendering substantially reduced the computational
+cost of updating the terminal while preserving the existing
+game mechanics and fixed tick interval.
+
+The optimization does not intentionally increase gameplay
+speed. Ball movement remains governed by the independent
+100 ms tick generator.
+
+The reduction in rendering overhead provides additional
+capacity for input processing, game logic, and future
+features while reducing the likelihood of queued events
+accumulating between frames.
+
+Maximum render time remains largely unchanged because
+initialization still requires a complete redraw.
+
+The automated benchmark exercised ball movement. Paddle
+movement was verified manually.
+
+### Future Evaluation
+
+- Repeat the optimized benchmark in the cloud Linux environment.
+- Evaluate performance under WebAssembly using an emulated
+  Linux environment and xterm.js.
+- Determine whether the optimized Bash renderer is sufficiently
+  responsive for browser-based gameplay without requiring a
+  separate JavaScript rendering implementation.

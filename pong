@@ -47,59 +47,104 @@ init_stats() {
   max_us=0
 
 }
+
 timed_render() {
-  # - Capture start_us.
-  # - Call render.
-  # - Capture end_us.
-  # - Calculate elapsed_us.
-  # - Update min_us if this is the first frame or a new minimum.
-  # - Update max_us if this is a new maximum.
-  # - Add elapsed_us to total_us.
-  # - Increment frame_count
+  local renderer=${1:-render}
 
   if ! $DEBUG; then
-    render
-  else
-    #instrumentation
-    local start_us="${EPOCHREALTIME/./}"
-    render
-    local end_us="${EPOCHREALTIME/./}"
-
-    local elapsed_us=$((end_us - start_us))
-
-    min_us=$((frame_count == 0 || elapsed_us < min_us ? elapsed_us : min_us))
-    max_us=$((frame_count == 0 || elapsed_us > max_us ? elapsed_us : max_us))
-    ((total_us += elapsed_us))
-    ((frame_count++))
-    avg_us=$((total_us / frame_count))
-
-    if ((frame_count >= 100)); then
-      exit 0
-    fi
+    "$renderer"
+    return
   fi
 
+  local start_us="${EPOCHREALTIME/./}"
+  "$renderer"
+  local end_us="${EPOCHREALTIME/./}"
+
+  local elapsed_us=$((end_us - start_us))
+
+  min_us=$((frame_count == 0 || elapsed_us < min_us ? elapsed_us : min_us))
+  max_us=$((frame_count == 0 || elapsed_us > max_us ? elapsed_us : max_us))
+  ((total_us += elapsed_us))
+  ((frame_count++))
+
+  avg_us=$((total_us / frame_count))
+
+  if ((frame_count >= 100)); then
+    exit 0
+  fi
+}
+
+render_cell() {
+  local x=$1
+  local y=$2
+
+  local color=${grid[y * W + x]:-0}
+  ((x == NET)) && color=3
+  ((y == 0 || y == MAXHEIGHT)) && color=1
+
+  # Position the cursor
+  printf '\033[%d;%dH' "$((y + 1))" "$((x + 1))"
+
+  # Draw the cell using your existing case statement
+  case "$color" in
+  0) printf "\x1b[30m" ;;&                # Empty cell — black foreground
+  1) printf "\x1b[37m" ;;&                # Walls and paddles — white foreground
+  3) printf "\x1b[37;40m\u25a0\x1b[0m" ;; # Ball and net — white square on black
+  *) printf "%s\x1b[0m" $'\u2588' ;;      # Draw full block in selected color, then reset
+  esac
+}
+
+render_delta() {
+  # Restore the cell the ball vacated
+  render_cell "$BALL_PREV_X" "$BALL_PREV_Y"
+
+  # Draw the ball at its new position
+  render_cell "$BALL_X" "$BALL_Y"
+}
+
+render_paddle_delta() {
+  local x=$1
+  local prev_y=$2
+  local curr_y=$3
+
+  if ((curr_y < prev_y)); then
+    # Moving up
+    render_cell "$x" "$curr_y"
+    render_cell "$x" "$((prev_y + PADDLE_HEIGHT - 1))"
+  elif ((curr_y > prev_y)); then
+    # Moving down
+    render_cell "$x" "$prev_y"
+    render_cell "$x" "$((curr_y + PADDLE_HEIGHT - 1))"
+  fi
+}
+
+render_left_paddle_delta() {
+  draw_left_paddle
+  render_paddle_delta 0 "$PADDLE_LEFT_PREV_Y" "$PADDLE_LEFT_Y"
+}
+
+render_right_paddle_delta() {
+  draw_right_paddle
+  render_paddle_delta "$((W - 1))" "$PADDLE_RIGHT_PREV_Y" "$PADDLE_RIGHT_Y"
 }
 
 render() {
+  # Bash learning:
+  # ;; — exit the case statement.
+  # ;& — execute the next case unconditionally.
+  # ;;& — continue testing subsequent patterns.
   draw_left_paddle
   draw_right_paddle
   draw_ball
-  local r c color
+  local r c
   for ((r = 0; r < H; r++)); do
     for ((c = 0; c < W; c++)); do
-      color=${grid[r * W + c]:-0}
-      ((c == $NET)) && color=3
-      ((r == 0 || r == $MAXHEIGHT)) && color=1
-      case "$color" in
-      0) printf "%s\x1B[30m" ;;&
-      1) printf "%s\x1B[37m" ;;&
-      2) printf "%s\x1B[37m" ;;&
-      3) printf "%s\x1B[37;40m\u25A0\x1B[0m" ;;
-      *) printf "%s\x1B[0m" $'\u2588' ;;
-      esac
+      render_cell "$c" "$r"
     done
-    printf '\n'
   done
+
+  printf '\033[%d;1H' "$((H + 1))"
+
   echo "q/a => left paddle  w/s => right paddle"
   echo "esc: quit    spacebar: pause    r: restart"
   echo "Happy ponging!"
@@ -204,39 +249,66 @@ restart() {
 game_loop() {
   init_globals
   init_stats
+
   if [[ $1 == "-d" ]]; then
     DEBUG=true
-    touch $DEBUG_FILE
+    touch "$DEBUG_FILE"
   fi
 
-  timed_render
+  # Initial full-screen render
+  timed_render render
+
   local tick_count=0
+  local renderer
+
   while read -r action char; do
     [[ "$char" == "escape" ]] && exit 0
     [[ "$char" == "space" ]] && PAUSE=$((!PAUSE))
     [[ "$char" == "restart" ]] && restart
     [[ "$GAME_OVER" == "true" ]] && continue
     [[ "$PAUSE" -eq 1 ]] && continue
+
+    renderer=render
+
     case "$action" in
     tick)
       tick_count=$(((tick_count + 1) % 3))
+
+      BALL_PREV_X=$BALL_X
+      BALL_PREV_Y=$BALL_Y
+
       move_ball_x
       ((tick_count == 0)) && move_ball_y
       draw_ball
+
+      renderer=render_delta
       ;;
     input)
-      [[ "$char" == "q" ]] && left_paddle_up
-      [[ "$char" == "a" ]] && left_paddle_down
-      [[ "$char" == "w" ]] && right_paddle_up
-      [[ "$char" == "s" ]] && right_paddle_down
+      case "$char" in
+      q | a)
+        PADDLE_LEFT_PREV_Y=$PADDLE_LEFT_Y
+
+        [[ "$char" == "q" ]] && left_paddle_up
+        [[ "$char" == "a" ]] && left_paddle_down
+
+        renderer=render_left_paddle_delta
+        ;;
+      w | s)
+        PADDLE_RIGHT_PREV_Y=$PADDLE_RIGHT_Y
+
+        [[ "$char" == "w" ]] && right_paddle_up
+        [[ "$char" == "s" ]] && right_paddle_down
+
+        renderer=render_right_paddle_delta
+        ;;
+      esac
       ;;
     esac
-    echo -ne '\x1B[1;1H'
+
     game_count=$((game_count + 1))
-    timed_render
+    timed_render "$renderer"
   done
 }
-
 input_task() {
   local char
   while IFS= read -rsn1 char; do
