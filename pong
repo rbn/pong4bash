@@ -31,8 +31,6 @@ init_globals() {
   # game admin
   GAME_OVER=false
   PAUSE=0
-  DEBUG=false
-  DEBUG_FILE="/tmp/pong-debug.log"
 
   clear
   tput civis
@@ -40,6 +38,8 @@ init_globals() {
 }
 
 init_stats() {
+  DEBUG=false
+  DEBUG_FILE="/tmp/pong-debug.log"
   # debug instrumentation
   frame_count=0
   total_us=0
@@ -129,25 +129,31 @@ render_right_paddle_delta() {
 }
 
 render() {
-  # Bash learning:
-  # ;; — exit the case statement.
-  # ;& — execute the next case unconditionally.
-  # ;;& — continue testing subsequent patterns.
   draw_left_paddle
   draw_right_paddle
   draw_ball
-  local r c
-  for ((r = 0; r < H; r++)); do
-    for ((c = 0; c < W; c++)); do
-      render_cell "$c" "$r"
-    done
+
+  # Build the two walls once. Inside them, erase each row against a
+  # black background (ANSI ECH) and place the net at its fixed column.
+  local wall frame row y CSI=$'\033['
+  printf -v wall '%*s' "$W" ''
+  wall=${wall// /$'\u2588'}
+  printf -v frame '\033[37;40m\033[1;1H%s\033[%d;1H%s' "$wall" "$H" "$wall"
+  for ((y = 1; y < MAXHEIGHT; y++)); do
+    printf -v row '\033[%d;1H\033[%dX\033[%dG\u25a0' "$((y + 1))" "$W" "$((NET + 1))"
+    [[ ${grid[y * W]} == 1 ]] && row+=$'\033[1G\u2588'
+    [[ ${grid[y * W + W - 1]} == 1 ]] && row+="${CSI}${W}G"$'\u2588'
+    if ((y == BALL_Y)); then
+      row+="${CSI}$((BALL_X + 1))G"$'\u25a0'
+    fi
+    frame+=$row
   done
 
-  printf '\033[%d;1H' "$((H + 1))"
-
-  echo "q/a => left paddle  w/s => right paddle"
-  echo "esc: quit    spacebar: pause    r: restart"
-  echo "Happy ponging!"
+  # One terminal print for the whole frame, including the help text.
+  printf '%s\033[0m\033[%d;1H%s\n%s\n%s\n' "$frame" "$((H + 1))" \
+    'q/a => left paddle  w/s => right paddle' \
+    'esc: quit    spacebar: pause    r: restart' \
+    'Happy ponging!'
 }
 
 draw_left_paddle() {
@@ -246,7 +252,7 @@ restart() {
   init_globals
 }
 
-game_loop() {
+start_game() {
   init_globals
   init_stats
 
@@ -257,7 +263,9 @@ game_loop() {
 
   # Initial full-screen render
   timed_render render
+}
 
+game_loop() {
   local tick_count=0
   local renderer
 
@@ -341,7 +349,7 @@ cleanup() {
   [[ -n "$tick_pid" ]] && kill "$tick_pid" 2>/dev/null
 
   [[ -n "$input_pid" ]] && wait "$input_pid" 2>/dev/null
-  [[ -n "$input_pid" ]] && wait "$input_pid" 2>/dev/null
+  [[ -n "$tick_pid" ]] && wait "$tick_pid" 2>/dev/null
 
   rm -f "$game_pipe"
   rmdir "$game_dir"
@@ -359,7 +367,7 @@ log() {
   fi
 }
 
-input_id=
+input_pid=
 tick_pid=
 
 trap cleanup EXIT
@@ -368,10 +376,12 @@ trap 'exit 143' TERM
 
 mkfifo "$game_pipe" || exit 1
 
+# Start both event producers only after the board has been written.
+start_game "$@"
 input_task </dev/tty >"$game_pipe" &
 input_pid=$!
 
-tick_task >$game_pipe &
+tick_task >"$game_pipe" &
 tick_pid=$!
 
-game_loop "$@" <"$game_pipe"
+game_loop <"$game_pipe"
