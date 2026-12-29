@@ -90,7 +90,9 @@ launch.onclick = async () => {
     clearTimeout(current.timer)
     byId('cover').hidden = true
     host.hidden = pause.hidden = restart.hidden = false
-    const term = current.term = new Terminal({cols:83, rows:35, scrollback:0, disableStdin:true})
+    const term = current.term = new Terminal({cols:83, rows:35, scrollback:0, disableStdin:true,
+      theme: {background:'#000000', black:'#000000'}
+    })
     resize()
     term.open(host)
     term.write('\x1b[?25l' + board)
